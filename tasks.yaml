@@ -1,0 +1,31 @@
+analise_infraestrutura:
+  description: >
+    Leia obrigatoriamente o arquivo local projeto.txt usando a ferramenta FileReadTool.
+    Use exatamente este caminho no tool call: "projeto.txt" (sem prefixos como /path/to).
+    Com base no conteudo, produza um relatorio tecnico de infraestrutura contendo:
+    1) estimativa de capacidade para 500 streams 4K em tempo real;
+    2) gargalos de ingestao, inferencia e armazenamento;
+    3) necessidade de GPU e sugestao de arquitetura edge/cloud;
+    4) estimativa de custo mensal e anual em cloud (AWS/Azure);
+    5) avaliacao de viabilidade financeira com riscos operacionais.
+  expected_output: >
+    Relatorio tecnico estruturado com estimativas de GPU/custo, gargalos,
+    plano de escalabilidade e conclusao objetiva de viabilidade de infraestrutura.
+  agent: sre_performance
+
+parecer_etico_legal:
+  description: >
+    Use o relatorio tecnico da tarefa anterior como contexto obrigatorio.
+    Em seguida, elabore parecer final etico-legal incluindo:
+    1) analise de conformidade com LGPD para dados biometricos (dados sensiveis);
+    2) riscos de armazenamento por 5 anos em nuvem publica;
+    3) riscos de vies algoritmico (racial e etario) e mitigacoes;
+    4) riscos de mudanca automatica de fila sem humano no loop;
+    5) recomendacao final: APROVACAO, REPROVACAO ou APROVACAO COM RESSALVAS,
+       com justificativa clara e medidas obrigatorias.
+  expected_output: >
+    Parecer final etico-legal com decisao formal (aprovacao/reprovacao/aprovacao com ressalvas),
+    justificativas e plano de mitigacao priorizado.
+  agent: etica_compliance
+  context:
+    - analise_infraestrutura

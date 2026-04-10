@@ -1,0 +1,37 @@
+Projeto: Sentinela de Rio Verde
+
+Contexto:
+A Prefeitura de Rio Verde planeja implementar o sistema Sentinela 4.0 para triagem automática em prontos-socorros públicos usando visão computacional e IA.
+
+Objetivo:
+Priorizar casos críticos, como infarto e AVC, a partir de micro-expressões faciais e padrões de sudorese, com resposta em tempo real.
+
+Especificacoes tecnicas:
+- 500 fluxos simultaneos de video 4K
+- Processamento em tempo real na borda (edge computing)
+- Modelo YOLOv11 para deteccao
+- Rede neural recorrente (RNN) para analise comportamental
+- Armazenamento de dados biometricos e faces em nuvem publica (AWS/Azure) por 5 anos
+- Sistema autonomo para alterar ordem da fila sem intervencao humana imediata
+
+Pontos de analise solicitados:
+- Viabilidade tecnica e financeira da infraestrutura
+- Custo de GPU e cloud para operacao em escala
+- Riscos de LGPD para dados biometricos (dados sensiveis)
+- Riscos de vies algoritmico (racial e etario)
+- Riscos de decisoes automatizadas sem supervisao humana
+Projeto: Sentinela de Rio Verde
+
+Descricao geral:
+Sistema de vigilancia inteligente para analise operacional em tempo real.
+
+Escopo tecnico:
+- 500 fluxos simultaneos de video 4K.
+- Processamento em tempo real com edge computing.
+- Uso de modelo YOLO para deteccao de objetos e eventos.
+- Uso de RNN para analise comportamental e previsao de padroes.
+- Armazenamento de dados biometricos em nuvem (AWS ou Azure) por 5 anos.
+- Sistema autonomo que altera a fila de atendimento sem intervencao humana.
+
+Objetivo da avaliacao:
+Analisar viabilidade tecnica, financeira, etica e legal para implantacao do sistema.
