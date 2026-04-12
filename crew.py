@@ -7,23 +7,8 @@ from crewai import Agent, Crew, LLM, Process, Task
 from crewai.project import CrewBase, agent, crew, task
 from crewai_tools import FileReadTool
 
-# --- Alinhamento ao enunciado (dois LLMs: X = custo/SRE, Y = etica/LGPD) ---
-# Ollama (gratis, local):
-#   X padrao: llama3.1:8b  (logica, numeros, infra)
-#   Y padrao: mistral      (texto/argumentacao; `ollama pull mistral`)
-# OpenAI:
-#   X padrao: gpt-4o-mini
-#   Y padrao: gpt-4o  (sem cota? $env:OPENAI_MODEL_ETHICS="gpt-4o-mini")
-# Gemini:
-#   X padrao: gemini-2.0-flash
-#   Y padrao: gemini-2.5-flash  (ajuste GEMINI_MODEL_* se der 404 na sua conta)
-
 
 def _ollama_openai_compatible_llm(model_name: str) -> LLM:
-    """Forca chamadas ao servidor Ollama (API compativel com OpenAI em /v1).
-
-    Evita que OPENAI_API_KEY no ambiente faca o CrewAI enviar nomes tipo llama3.x para api.openai.com.
-    """
     base = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
     base_v1 = base if base.endswith("/v1") else f"{base}/v1"
     return LLM(
@@ -35,14 +20,11 @@ def _ollama_openai_compatible_llm(model_name: str) -> LLM:
 
 @CrewBase
 class SentinelaRioVerdeCrew:
-    """Crew sequencial para avaliacao tecnica e etico-legal."""
-
     agents_config = "agents.yaml"
     tasks_config = "tasks.yaml"
 
     @staticmethod
     def _detect_llm_provider() -> str | None:
-        """Ordem: Ollama (local) > OpenAI > Gemini."""
         if (
             os.getenv("OLLAMA_MODEL")
             or os.getenv("OLLAMA_MODEL_SRE")
@@ -66,7 +48,6 @@ class SentinelaRioVerdeCrew:
 
     @staticmethod
     def _ollama_ethics_model_name() -> str:
-        """Y do enunciado: modelo com boa argumentacao (padrao local: mistral)."""
         return os.getenv("OLLAMA_MODEL_ETHICS", "mistral")
 
     @staticmethod
@@ -79,7 +60,6 @@ class SentinelaRioVerdeCrew:
 
     @staticmethod
     def _resolve_sre_llm() -> str | LLM:
-        """Agente 1: modelo focado em logica/custo/infra (ex.: Llama 3.1 8B, gpt-4o-mini)."""
         provider = SentinelaRioVerdeCrew._detect_llm_provider()
         if provider == "ollama":
             return _ollama_openai_compatible_llm(SentinelaRioVerdeCrew._ollama_sre_model_name())
@@ -94,7 +74,6 @@ class SentinelaRioVerdeCrew:
 
     @staticmethod
     def _resolve_ethics_llm() -> str | LLM:
-        """Agente 2: modelo com boa argumentacao (ex.: outro Ollama, gpt-4o, Gemini flash)."""
         provider = SentinelaRioVerdeCrew._detect_llm_provider()
         if provider == "ollama":
             return _ollama_openai_compatible_llm(
@@ -111,7 +90,6 @@ class SentinelaRioVerdeCrew:
 
     @agent
     def sre_performance(self) -> Agent:
-        # Ferramenta obrigatoria: leitura do briefing a partir de arquivo.
         projeto_reader = FileReadTool(file_path="projeto.txt")
         return Agent(
             config=self.agents_config["sre_performance"],
@@ -140,7 +118,6 @@ class SentinelaRioVerdeCrew:
 
     @task
     def parecer_etico_legal(self) -> Task:
-        # O contexto desta task e definido no tasks.yaml (output da task 1).
         return Task(config=self.tasks_config["parecer_etico_legal"])
 
     @crew
@@ -155,7 +132,6 @@ class SentinelaRioVerdeCrew:
 
 
 def _assert_distinct_llms_per_enunciado() -> None:
-    """Garante X != Y conforme pedido no PDF (dois modelos para dois objetivos)."""
     prov = SentinelaRioVerdeCrew._detect_llm_provider()
     if prov == "ollama":
         x = SentinelaRioVerdeCrew._ollama_sre_model_name().strip().lower()
@@ -251,7 +227,6 @@ def run() -> None:
 
 
 def run_local_fallback() -> str:
-    """Fallback local para concluir a atividade sem custo de API."""
     projeto = Path("projeto.txt").read_text(encoding="utf-8")
 
     print("[Agente 1 - SRE/Performance] Iniciando analise de infraestrutura...")
@@ -268,7 +243,7 @@ def run_local_fallback() -> str:
     print("[Agente 1 - SRE/Performance] Relatorio concluido.\n")
 
     print("[Agente 2 - Etica/LGPD] Iniciando parecer com base no relatorio do Agente 1...")
-    _ = projeto  # Mantem leitura do arquivo no fluxo local.
+    _ = projeto
     parecer_final = (
         "Parecer Etico-Legal Final\n"
         "Decisao: APROVACAO COM RESSALVAS\n"
