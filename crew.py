@@ -3,9 +3,34 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from crewai import Agent, Crew, Process, Task
+from crewai import Agent, Crew, LLM, Process, Task
 from crewai.project import CrewBase, agent, crew, task
 from crewai_tools import FileReadTool
+
+# --- Alinhamento ao enunciado (dois LLMs: X = custo/SRE, Y = etica/LGPD) ---
+# Ollama (gratis, local):
+#   X padrao: llama3.1:8b  (logica, numeros, infra)
+#   Y padrao: mistral      (texto/argumentacao; `ollama pull mistral`)
+# OpenAI:
+#   X padrao: gpt-4o-mini
+#   Y padrao: gpt-4o  (sem cota? $env:OPENAI_MODEL_ETHICS="gpt-4o-mini")
+# Gemini:
+#   X padrao: gemini-2.0-flash
+#   Y padrao: gemini-2.5-flash  (ajuste GEMINI_MODEL_* se der 404 na sua conta)
+
+
+def _ollama_openai_compatible_llm(model_name: str) -> LLM:
+    """Forca chamadas ao servidor Ollama (API compativel com OpenAI em /v1).
+
+    Evita que OPENAI_API_KEY no ambiente faca o CrewAI enviar nomes tipo llama3.x para api.openai.com.
+    """
+    base = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
+    base_v1 = base if base.endswith("/v1") else f"{base}/v1"
+    return LLM(
+        model=model_name,
+        base_url=base_v1,
+        api_key=os.getenv("OLLAMA_API_KEY", "ollama"),
+    )
 
 
 @CrewBase
@@ -16,20 +41,72 @@ class SentinelaRioVerdeCrew:
     tasks_config = "tasks.yaml"
 
     @staticmethod
-    def _resolve_llm_model() -> str:
-        """Seleciona provedor/modelo com base nas chaves de ambiente."""
-        if os.getenv("OLLAMA_MODEL"):
-            return f"ollama/{os.getenv('OLLAMA_MODEL')}"
-        if os.getenv("OLLAMA_BASE_URL"):
-            # Modelo padrao local caso apenas a URL esteja configurada.
-            return "ollama/llama3.1:8b"
+    def _detect_llm_provider() -> str | None:
+        """Ordem: Ollama (local) > OpenAI > Gemini."""
+        if (
+            os.getenv("OLLAMA_MODEL")
+            or os.getenv("OLLAMA_MODEL_SRE")
+            or os.getenv("OLLAMA_MODEL_ETHICS")
+            or os.getenv("OLLAMA_BASE_URL")
+        ):
+            return "ollama"
         if os.getenv("OPENAI_API_KEY"):
-            return "gpt-4o-mini"
+            return "openai"
         if os.getenv("GEMINI_API_KEY"):
-            return "gemini/gemini-2.0-flash"
+            return "gemini"
+        return None
+
+    @staticmethod
+    def _ollama_sre_model_name() -> str:
+        return (
+            os.getenv("OLLAMA_MODEL_SRE")
+            or os.getenv("OLLAMA_MODEL")
+            or "llama3.1:8b"
+        )
+
+    @staticmethod
+    def _ollama_ethics_model_name() -> str:
+        """Y do enunciado: modelo com boa argumentacao (padrao local: mistral)."""
+        return os.getenv("OLLAMA_MODEL_ETHICS", "mistral")
+
+    @staticmethod
+    def _gemini_sre_model_id() -> str:
+        return os.getenv("GEMINI_MODEL_SRE", "gemini-2.0-flash")
+
+    @staticmethod
+    def _gemini_ethics_model_id() -> str:
+        return os.getenv("GEMINI_MODEL_ETHICS", "gemini-2.5-flash")
+
+    @staticmethod
+    def _resolve_sre_llm() -> str | LLM:
+        """Agente 1: modelo focado em logica/custo/infra (ex.: Llama 3.1 8B, gpt-4o-mini)."""
+        provider = SentinelaRioVerdeCrew._detect_llm_provider()
+        if provider == "ollama":
+            return _ollama_openai_compatible_llm(SentinelaRioVerdeCrew._ollama_sre_model_name())
+        if provider == "openai":
+            return os.getenv("OPENAI_MODEL_SRE", "gpt-4o-mini")
+        if provider == "gemini":
+            return f"gemini/{SentinelaRioVerdeCrew._gemini_sre_model_id()}"
         raise RuntimeError(
-            "Nenhum provedor configurado. Defina OLLAMA_MODEL (recomendado), "
-            "ou GEMINI_API_KEY, ou OPENAI_API_KEY."
+            "Nenhum provedor LLM configurado. Defina OLLAMA_MODEL_SRE/OLLAMA_MODEL, "
+            "OPENAI_API_KEY ou GEMINI_API_KEY."
+        )
+
+    @staticmethod
+    def _resolve_ethics_llm() -> str | LLM:
+        """Agente 2: modelo com boa argumentacao (ex.: outro Ollama, gpt-4o, Gemini flash)."""
+        provider = SentinelaRioVerdeCrew._detect_llm_provider()
+        if provider == "ollama":
+            return _ollama_openai_compatible_llm(
+                SentinelaRioVerdeCrew._ollama_ethics_model_name()
+            )
+        if provider == "openai":
+            return os.getenv("OPENAI_MODEL_ETHICS", "gpt-4o")
+        if provider == "gemini":
+            return f"gemini/{SentinelaRioVerdeCrew._gemini_ethics_model_id()}"
+        raise RuntimeError(
+            "Nenhum provedor LLM configurado. Defina OLLAMA_MODEL_ETHICS, "
+            "OPENAI_API_KEY ou GEMINI_API_KEY."
         )
 
     @agent
@@ -39,7 +116,7 @@ class SentinelaRioVerdeCrew:
         return Agent(
             config=self.agents_config["sre_performance"],
             tools=[projeto_reader],
-            llm=self._resolve_llm_model(),
+            llm=self._resolve_sre_llm(),
             max_iter=1,
             max_retry_limit=0,
             allow_delegation=False,
@@ -50,7 +127,7 @@ class SentinelaRioVerdeCrew:
     def etica_compliance(self) -> Agent:
         return Agent(
             config=self.agents_config["etica_compliance"],
-            llm=self._resolve_llm_model(),
+            llm=self._resolve_ethics_llm(),
             max_iter=1,
             max_retry_limit=0,
             allow_delegation=False,
@@ -73,7 +150,38 @@ class SentinelaRioVerdeCrew:
             tasks=self.tasks,
             process=Process.sequential,
             verbose=True,
+            tracing=True,
         )
+
+
+def _assert_distinct_llms_per_enunciado() -> None:
+    """Garante X != Y conforme pedido no PDF (dois modelos para dois objetivos)."""
+    prov = SentinelaRioVerdeCrew._detect_llm_provider()
+    if prov == "ollama":
+        x = SentinelaRioVerdeCrew._ollama_sre_model_name().strip().lower()
+        y = SentinelaRioVerdeCrew._ollama_ethics_model_name().strip().lower()
+        if x == y:
+            raise RuntimeError(
+                "Enunciado: use dois modelos distintos (LLM X = SRE/custo, LLM Y = etica). "
+                "Os nomes Ollama ficaram iguais. Ajuste OLLAMA_MODEL_SRE e OLLAMA_MODEL_ETHICS "
+                "para valores diferentes (ex.: llama3.1:8b e mistral)."
+            )
+    elif prov == "openai":
+        x = os.getenv("OPENAI_MODEL_SRE", "gpt-4o-mini").strip().lower()
+        y = os.getenv("OPENAI_MODEL_ETHICS", "gpt-4o").strip().lower()
+        if x == y:
+            raise RuntimeError(
+                "Defina OPENAI_MODEL_SRE e OPENAI_MODEL_ETHICS com modelos diferentes "
+                "(ex.: gpt-4o-mini e gpt-4o), conforme o enunciado."
+            )
+    elif prov == "gemini":
+        x = SentinelaRioVerdeCrew._gemini_sre_model_id().strip().lower()
+        y = SentinelaRioVerdeCrew._gemini_ethics_model_id().strip().lower()
+        if x == y:
+            raise RuntimeError(
+                "Defina GEMINI_MODEL_SRE e GEMINI_MODEL_ETHICS com modelos diferentes "
+                "(ex.: gemini-2.0-flash e gemini-2.5-flash), conforme o enunciado."
+            )
 
 
 def run() -> None:
@@ -81,6 +189,8 @@ def run() -> None:
         os.getenv("OPENAI_API_KEY")
         or os.getenv("GEMINI_API_KEY")
         or os.getenv("OLLAMA_MODEL")
+        or os.getenv("OLLAMA_MODEL_SRE")
+        or os.getenv("OLLAMA_MODEL_ETHICS")
         or os.getenv("OLLAMA_BASE_URL")
     )
 
@@ -90,6 +200,35 @@ def run() -> None:
         result = run_local_fallback()
     else:
         try:
+            _assert_distinct_llms_per_enunciado()
+            prov = SentinelaRioVerdeCrew._detect_llm_provider()
+            if prov == "ollama":
+                print(
+                    "[Enunciado] LLM X (SRE/custo/logica) e LLM Y (etica/argumentacao) — ambos via Ollama local.\n"
+                    "Se faltar modelo: ollama pull llama3.1:8b  e  ollama pull mistral\n"
+                )
+                print(
+                    "[LLM] Agente 1 (SRE/Custo)  [X]: ollama/"
+                    f"{SentinelaRioVerdeCrew._ollama_sre_model_name()}\n"
+                    "[LLM] Agente 2 (Etica/LGPD) [Y]: ollama/"
+                    f"{SentinelaRioVerdeCrew._ollama_ethics_model_name()}\n"
+                )
+            elif prov == "openai":
+                print(
+                    "[Enunciado] LLM X = custo/SRE | LLM Y = etica (OpenAI).\n"
+                    "[LLM] Agente 1 [X]: "
+                    f"{os.getenv('OPENAI_MODEL_SRE', 'gpt-4o-mini')}\n"
+                    "[LLM] Agente 2 [Y]: "
+                    f"{os.getenv('OPENAI_MODEL_ETHICS', 'gpt-4o')}\n"
+                )
+            elif prov == "gemini":
+                print(
+                    "[Enunciado] LLM X = SRE | LLM Y = etica (Gemini).\n"
+                    "[LLM] Agente 1 [X]: "
+                    f"{SentinelaRioVerdeCrew._gemini_sre_model_id()}\n"
+                    "[LLM] Agente 2 [Y]: "
+                    f"{SentinelaRioVerdeCrew._gemini_ethics_model_id()}\n"
+                )
             result = SentinelaRioVerdeCrew().crew().kickoff()
         except Exception as exc:
             err_text = str(exc).lower()
